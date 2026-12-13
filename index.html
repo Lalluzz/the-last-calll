@@ -1,0 +1,327 @@
+
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>THE LAST CALL</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#050505;color:white;font-family:Arial;touch-action:none}
+canvas{display:block}
+#menu{position:fixed;inset:0;background:#050505;z-index:5;display:grid;place-items:center;text-align:center;padding:25px}
+#menu h1{font-size:42px;letter-spacing:5px}
+#menu p{color:#aaa;line-height:1.6}
+#start{padding:16px 35px;background:#ddd;border:0;font-weight:bold;letter-spacing:3px}
+#hud{position:fixed;inset:0;pointer-events:none}
+#info{padding:16px;display:flex;justify-content:space-between;font-size:12px;letter-spacing:2px}
+#message{position:absolute;bottom:24%;width:100%;text-align:center;font-size:13px;text-shadow:0 2px 8px black}
+#cross{position:absolute;left:50%;top:50%;width:8px;height:8px;border:1px solid white;border-radius:50%}
+#look{position:fixed;right:0;top:15%;width:60%;height:65%;z-index:2;touch-action:none}
+#stick{position:fixed;left:20px;bottom:25px;width:125px;height:125px;border:1px solid #aaa8;border-radius:50%;background:#ffffff12;z-index:3;touch-action:none}
+#nub{position:absolute;left:38px;top:38px;width:48px;height:48px;border-radius:50%;background:#ffffff44}
+.btn{position:fixed;z-index:4;right:22px;bottom:38px;width:65px;height:65px;border-radius:50%;background:#111c;color:white;border:1px solid #aaa;font-size:11px}
+#light{right:100px;bottom:52px;width:50px;height:50px}
+</style>
+</head>
+<body>
+<div id="menu">
+ <div>
+  <h1>THE LAST CALL</h1>
+  <p>You woke up in an abandoned house.<br>
+  Someone is waiting for you.<br><br>
+  Find the phone. Find the exit.</p>
+  <button id="start">ENTER</button>
+ </div>
+</div>
+<div id="hud">
+ <div id="info"><span>THE LAST CALL</span><span id="battery">BATTERY 100%</span></div>
+ <div id="cross"></div>
+ <div id="message">FIND THE PHONE</div>
+</div>
+<div id="look"></div>
+<div id="stick"><div id="nub"></div></div>
+<button class="btn" id="light">LIGHT</button>
+<button class="btn" id="use">USE</button>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x030405);
+scene.fog=new THREE.FogExp2(0x030405,.075);
+
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,80);
+camera.position.set(0,1.65,7);
+
+const renderer=new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x778899,0x15100b,.35));
+
+const flashlight=new THREE.SpotLight(0xffe6bd,4,18,Math.PI/7,.5,1.5);
+camera.add(flashlight);
+flashlight.position.set(0,0,0);
+flashlight.target.position.set(0,0,-1);
+camera.add(flashlight.target);
+scene.add(camera);
+
+function material(color){
+ return new THREE.MeshStandardMaterial({color,roughness:.95});
+}
+const wall=material(0x353434);
+const floor=material(0x242323);
+const wood=material(0x38271d);
+
+function block(x,y,z,w,h,d,m){
+ const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+ o.position.set(x,y,z);
+ scene.add(o);
+ return o;
+}
+
+// CASA
+block(0,-.15,0,18,.3,22,floor);
+block(0,3,-11,18,6,.3,wall);
+block(-9,3,0,.3,6,22,wall);
+block(9,3,0,.3,6,22,wall);
+block(0,3,11,18,6,.3,wall);
+block(0,6,0,18,.2,22,wood);
+
+// Pareti interne
+block(-4,3,-4,.25,6,9,wall);
+block(4,3,3,.25,6,9,wall);
+block(0,3,-8,5,6,.2,wall);
+
+// Mobili
+block(-6,.6,3,2,1.2,1,wood);
+block(6,.5,-2,2,.8,1,wood);
+block(-2,.7,-6,2,1.4,.8,wood);
+
+// TELEFONO
+const phone=block(0,.2,-8.5,.4,.18,.3,material(0x9d1717));
+const phoneLight=new THREE.PointLight(0xff2222,1.5,4);
+phoneLight.position.set(0,1,-8.5);
+scene.add(phoneLight);
+
+// PORTA USCITA
+const exitDoor=block(0,1.5,-10.7,2,3,.15,material(0x573b29));
+
+// MOSTRO
+const monster=new THREE.Group();
+const black=material(0x050505);
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.4,1,4,8),black);
+body.position.y=1;
+monster.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.3,8,8),black);
+head.position.y=1.8;
+monster.add(head);
+
+const red=new THREE.MeshBasicMaterial({color:0xff1111});
+for(const x of [-.12,.12]){
+ const eye=new THREE.Mesh(new THREE.SphereGeometry(.045,8,8),red);
+ eye.position.set(x,1.85,-.26);
+ monster.add(eye);
+}
+monster.position.set(-6,0,-7);
+scene.add(monster);
+
+// STATO
+let playing=false;
+let yaw=0,pitch=0;
+let moveX=0,moveY=0;
+let battery=100;
+let lightOn=true;
+let hasPhone=false;
+let finished=false;
+let lastTime=0;
+const message=document.getElementById('message');
+
+function say(t){message.textContent=t}
+
+function interact(){
+ if(!playing||finished)return;
+ const d=camera.position.distanceTo(phone.position);
+ if(!hasPhone&&d<2.2){
+  hasPhone=true;
+  scene.remove(phone);
+  phoneLight.intensity=0;
+  say("YOU HAVE THE PHONE. FIND THE EXIT.");
+  return;
+ }
+ if(hasPhone&&camera.position.z < -8.7 &&
+    Math.abs(camera.position.x)<2.5){
+  finished=true;
+  say("YOU ESCAPED... OR DID YOU?");
+  document.getElementById('menu').style.display='grid';
+  document.querySelector('#menu h1').textContent="THE END";
+  document.querySelector('#menu p').textContent="The call is still coming...";
+  document.getElementById('start').textContent="PLAY AGAIN";
+  return;
+ }
+ say(hasPhone?"FIND THE EXIT":"GET CLOSER TO THE PHONE");
+}
+
+document.getElementById('use').onclick=interact;
+document.getElementById('light').onclick=()=>{
+ lightOn=!lightOn;
+ flashlight.visible=lightOn&&battery>0;
+};
+
+document.getElementById('start').onclick=()=>{
+ if(finished)location.reload();
+ playing=true;
+ document.getElementById('menu').style.display='none';
+ lastTime=performance.now();
+ animate(lastTime);
+};
+
+// TOUCH JOYSTICK
+const stick=document.getElementById('stick');
+const nub=document.getElementById('nub');
+let stickPointer=null;
+
+stick.addEventListener('pointerdown',e=>{
+ stickPointer=e.pointerId;
+ stick.setPointerCapture(e.pointerId);
+ joystick(e);
+});
+stick.addEventListener('pointermove',e=>{
+ if(e.pointerId===stickPointer)joystick(e);
+});
+function joystick(e){
+ const r=stick.getBoundingClientRect();
+ let x=e.clientX-(r.left+r.width/2);
+ let y=e.clientY-(r.top+r.height/2);
+ const length=Math.hypot(x,y);
+ if(length>40){x*=40/length;y*=40/length;}
+ moveX=x/40;
+ moveY=y/40;
+ nub.style.transform=`translate(${x}px,${y}px)`;
+}
+function stopJoystick(){
+ stickPointer=null;
+ moveX=moveY=0;
+ nub.style.transform='';
+}
+stick.addEventListener('pointerup',stopJoystick);
+stick.addEventListener('pointercancel',stopJoystick);
+
+// TOUCH CAMERA
+const look=document.getElementById('look');
+let lastTouch=null;
+look.addEventListener('pointerdown',e=>{
+ lastTouch=[e.clientX,e.clientY];
+ look.setPointerCapture(e.pointerId);
+});
+look.addEventListener('pointermove',e=>{
+ if(!lastTouch)return;
+ yaw-=(e.clientX-lastTouch[0])*.004;
+ pitch=Math.max(-.8,Math.min(.8,
+ pitch-(e.clientY-lastTouch[1])*.003));
+ lastTouch=[e.clientX,e.clientY];
+});
+look.addEventListener('pointerup',()=>lastTouch=null);
+look.addEventListener('pointercancel',()=>lastTouch=null);
+
+// KEYBOARD
+const keys={};
+addEventListener('keydown',e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(e.key.toLowerCase()==='e')interact();
+ if(e.key.toLowerCase()==='f')document.getElementById('light').click();
+});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+// CONTROLLER PS5
+let gamepadXPressed=false;
+let gamepadLightPressed=false;
+function controller(){
+ const pads=navigator.getGamepads?navigator.getGamepads():[];
+ const pad=pads[0];
+ if(!pad)return;
+
+ moveX=Math.abs(pad.axes[0])>.15?pad.axes[0]:moveX;
+ moveY=Math.abs(pad.axes[1])>.15?pad.axes[1]:moveY;
+
+ const rx=pad.axes[2]||0;
+ const ry=pad.axes[3]||0;
+ yaw-=rx*.045;
+ pitch=Math.max(-.8,Math.min(.8,pitch+ry*.035));
+
+ const xPressed=pad.buttons[0]?.pressed;
+ if(xPressed&&!gamepadXPressed)interact();
+ gamepadXPressed=xPressed;
+
+ const lPressed=pad.buttons[6]?.pressed;
+ if(lPressed&&!gamepadLightPressed)
+  document.getElementById('light').click();
+ gamepadLightPressed=lPressed;
+}
+
+// LOOP
+function animate(now){
+ if(!playing)return;
+ requestAnimationFrame(animate);
+ const dt=Math.min((now-lastTime)/1000,.05);
+ lastTime=now;
+
+ controller();
+
+ const forward=-moveY;
+ const side=moveX;
+ const speed=2.3*dt;
+
+ const dx=(Math.sin(yaw)*forward+
+ Math.cos(yaw)*side)*speed;
+ const dz=(-Math.cos(yaw)*forward+
+ Math.sin(yaw)*side)*speed;
+
+ camera.position.x=THREE.MathUtils.clamp(camera.position.x+dx,-8.4,8.4);
+ camera.position.z=THREE.MathUtils.clamp(camera.position.z+dz,-10.4,10.4);
+
+ camera.rotation.order='YXZ';
+ camera.rotation.y=yaw;
+ camera.rotation.x=pitch;
+
+ if(lightOn&&battery>0){
+  battery-=dt*.7;
+  flashlight.intensity=4*(battery/100);
+  if(battery<=0){
+   battery=0;
+   flashlight.visible=false;
+   say("THE FLASHLIGHT IS DEAD.");
+  }
+ }
+ document.getElementById('battery').textContent=
+ "BATTERY "+Math.floor(battery)+"%";
+
+ // IL MOSTRO TI CERCA
+ const target=new THREE.Vector3(
+ camera.position.x,0,camera.position.z
+ );
+ const direction=target.clone().sub(monster.position);
+ const distance=direction.length();
+
+ if(distance>1.5){
+  direction.normalize();
+  monster.position.addScaledVector(direction,dt*.65);
+ }
+ monster.lookAt(camera.position.x,0,camera.position.z);
+
+ if(distance<2.5){
+  say("IT IS RIGHT BEHIND YOU. RUN!");
+ }
+
+ renderer.render(scene,camera);
+}
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
